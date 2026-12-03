@@ -1,0 +1,49 @@
+name: Staging - Timetable Export
+
+on:
+  push:
+    branches: [validation/timetable-export-correctness]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: red-unit
+            sha: efb9eaffab775e82ce19b8dfb7381a5fb611c466
+            args: 'test -Dtest=GtfsScheduleWriterTest,TrainrunCategoryHaltezeitTest,NetworkGraphicConverterTest -Dsurefire.failIfNoSpecifiedTests=false'
+          - name: red-integration
+            sha: efb9eaffab775e82ce19b8dfb7381a5fb611c466
+            args: 'verify -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=OperatingWeekdaysIT -Dfailsafe.failIfNoSpecifiedTests=false'
+          - name: green-full
+            sha: acf2c3b071ecdc8cabb5b0e1e94d0cb2a95c4615
+            args: 'install'
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Verify exact source revision
+        run: test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+      - name: Run native Maven validation
+        run: mvn --batch-mode ${{ matrix.args }} --file pom.xml
+      - name: Preserve test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}-reports
+          path: |
+            **/target/surefire-reports/TEST-*.xml
+            **/target/failsafe-reports/TEST-*.xml
+          if-no-files-found: warn
