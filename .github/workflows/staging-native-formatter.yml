@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: acf2c3b071ecdc8cabb5b0e1e94d0cb2a95c4615
+          ref: c529a0f1410b8f7de8b00e05aed05a179315a511
           fetch-depth: 0
       - name: Download official IntelliJ IDEA
         run: |
@@ -24,7 +24,7 @@ jobs:
       - name: Format only candidate Java files with upstream profile
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = acf2c3b071ecdc8cabb5b0e1e94d0cb2a95c4615
+          test "$(git rev-parse HEAD)" = c529a0f1410b8f7de8b00e05aed05a179315a511
           mapfile -t files < <(git diff --name-only 956bcecad896fcb13995115106aef712f860599a HEAD -- '*.java')
           test "${#files[@]}" -eq 10
           printf '%s\n' "${files[@]}"
@@ -38,9 +38,23 @@ jobs:
           else
             echo 'Native formatter changed candidate; inspect artifact before updating staging'
           fi
+          git worktree add --detach "$RUNNER_TEMP/upstream-base" 956bcecad896fcb13995115106aef712f860599a
+          cd "$RUNNER_TEMP/upstream-base"
+          existing=()
+          for f in "${files[@]}"; do
+            if test -f "$f"; then existing+=("$f"); fi
+          done
+          "$RUNNER_TEMP/idea/bin/idea.sh" format -s "$PWD/.idea/codeStyles/Project.xml" "${existing[@]}"
+          git diff > "$RUNNER_TEMP/base-formatter.patch"
+          grep -E '^(diff --git|[+-][^+-])' "$RUNNER_TEMP/base-formatter.patch" > "$RUNNER_TEMP/base-edits" || true
+          grep -E '^(diff --git|[+-][^+-])' "$RUNNER_TEMP/formatter.patch" > "$RUNNER_TEMP/candidate-edits" || true
+          diff -u "$RUNNER_TEMP/base-edits" "$RUNNER_TEMP/candidate-edits"
+          echo 'PASS: no new formatting drift relative to upstream'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: native-formatter-diff
-          path: ${{ runner.temp }}/formatter.patch
+          path: |
+            ${{ runner.temp }}/formatter.patch
+            ${{ runner.temp }}/base-formatter.patch
           if-no-files-found: warn
